@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>spiner</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none}
+input{user-select:text}
+
+body{
+ font-family:sans-serif;
+ background:#f5f8fa;
+ margin:0;
+}
+
+#main{
+ max-width:700px;
+ margin:auto;
+ padding:10px;
+}
+
+#chat{
+ height:65vh;
+ overflow-y:auto;
+ display:flex;
+ flex-direction:column-reverse;
+}
+
+.tweet{
+ background:white;
+ border-radius:12px;
+ padding:12px;
+ margin:8px 0;
+ box-shadow:0 2px 6px rgba(0,0,0,.15);
+ font-size:16px;
+}
+
+.tweet-header{
+ display:flex;
+ justify-content:space-between;
+ font-weight:bold;
+ font-size:14px;
+ margin-bottom:6px;
+}
+
+.like{
+ color:#e0245e;
+ font-weight:bold;
+ margin-right:10px;
+ cursor:pointer;
+ font-size:16px;
+}
+
+button{
+ padding:8px 12px;
+ border-radius:8px;
+ border:none;
+ background:#1da1f2;
+ color:white;
+ font-size:14px;
+ margin-top:6px;
+}
+
+input{
+ width:100%;
+ padding:10px;
+ font-size:16px;
+ border-radius:8px;
+ border:1px solid #ccc;
+ margin-top:8px;
+}
+
+#profilePanel{
+ position:fixed;
+ bottom:0;
+ left:0;
+ width:100%;
+ background:white;
+ border-top:2px solid #ccc;
+ padding:12px;
+ display:none;
+ flex-direction:column;
+}
+
+#kickPanel{
+ position:fixed;
+ left:0;
+ top:0;
+ width:100%;
+ background:white;
+ border-bottom:2px solid #ccc;
+ padding:8px;
+ display:none;
+ max-height:40vh;
+ overflow:auto;
+}
+
+#kickScreen{
+ position:fixed;
+ inset:0;
+ background:white;
+ display:none;
+ align-items:center;
+ justify-content:center;
+ font-size:28px;
+ font-weight:bold;
+}
+</style>
+</head>
+<body>
+
+<div id="kickScreen">キックされました</div>
+<div id="kickPanel"></div>
+
+<div id="main">
+  <div>
+    あなた: <b id="myname"></b>
+    <button id="editProfile">プロフィール</button>
+  </div>
+
+  <div id="chat"></div>
+
+  <input id="msg" placeholder="投稿内容">
+  <button id="send">送信</button>
+</div>
+
+<div id="profilePanel">
+  名前:
+  <input id="editName">
+  <button id="saveProfile">保存</button>
+  <button id="ownerLogin">オーナー</button>
+  <button id="resetChat" style="display:none;background:#e0245e">全リセット</button>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, push, onValue, remove, set }
+from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig={
+ apiKey:"AIzaSyApa-EkiUJq2b2u9Tihxr9Yz-9WVvB218A",
+ authDomain:"ha-i-d5d6b.firebaseapp.com",
+ databaseURL:"https://ha-i-d5d6b-default-rtdb.firebaseio.com",
+ projectId:"ha-i-d5d6b",
+};
+
+const app=initializeApp(firebaseConfig);
+const db=getDatabase(app);
+
+const chatRef=ref(db,"chat");
+const onlineRef=ref(db,"online");
+
+let userName="User"+Math.floor(Math.random()*10000);
+let isOwner=false;
+
+myname.textContent=userName;
+set(ref(db,"online/"+userName),true);
+
+// キック監視
+onValue(ref(db,"kicks/"+userName),s=>{
+ if(s.exists()){
+  document.body.innerHTML="";
+  kickScreen.style.display="flex";
+ }
+});
+
+// 投稿表示
+function renderMsg(key,data){
+ const div=document.createElement("div");
+ div.className="tweet";
+
+ div.innerHTML=`
+  <div class="tweet-header">
+    <span>${data.name}</span>
+    <span>${new Date(data.timestamp).toLocaleTimeString()}</span>
+  </div>
+  <div>${data.msg}</div>
+ `;
+
+ const footer=document.createElement("div");
+
+ const like=document.createElement("span");
+ like.className="like";
+ like.textContent="👍 0";
+ footer.appendChild(like);
+
+ onValue(ref(db,"likes/"+key),s=>{
+  like.textContent="👍 "+(s.exists()?Object.keys(s.val()).length:0);
+ });
+
+ if(data.name!==userName){
+  like.onclick=()=>{
+   set(ref(db,"likes/"+key+"/"+userName),true);
+   like.style.pointerEvents="none";
+  };
+ }
+
+ const reply=document.createElement("button");
+ reply.textContent="返信";
+ reply.onclick=()=>{
+  const r=prompt("返信:");
+  if(r) push(chatRef,{name:userName,msg:"@"+data.name+" "+r,timestamp:Date.now()});
+ };
+ footer.appendChild(reply);
+
+ if(isOwner){
+  const del=document.createElement("button");
+  del.textContent="削除";
+  del.onclick=()=>remove(ref(db,"chat/"+key));
+  footer.appendChild(del);
+ }
+
+ div.appendChild(footer);
+ chat.appendChild(div);
+}
+
+onValue(chatRef,s=>{
+ chat.innerHTML="";
+ const chats=s.val()||{};
+ Object.keys(chats).reverse().forEach(k=>renderMsg(k,chats[k]));
+});
+
+send.onclick=()=>{
+ const m=msg.value.trim();
+ if(!m)return;
+ push(chatRef,{name:userName,msg:m,timestamp:Date.now()});
+ msg.value="";
+};
+
+// プロフィール
+editProfile.onclick=()=>{
+ profilePanel.style.display="flex";
+ editName.value=userName;
+};
+
+saveProfile.onclick=()=>{
+ userName=editName.value;
+ myname.textContent=userName;
+ profilePanel.style.display="none";
+};
+
+// オーナー
+ownerLogin.onclick=()=>{
+ if(prompt("コード")==="o-na-hamti"){
+  isOwner=true;
+  kickPanel.style.display="block";
+  resetChat.style.display="block";
+  alert("オーナーモードON");
+ }
+};
+
+resetChat.onclick=()=>{
+ if(isOwner) remove(chatRef);
+};
+
+// キックリスト
+onValue(onlineRef,s=>{
+ if(!isOwner)return;
+ kickPanel.innerHTML="<b>オンライン</b><br>";
+ const users=s.val()||{};
+ Object.keys(users).forEach(name=>{
+   const d=document.createElement("div");
+   d.textContent=name+" ";
+   const b=document.createElement("button");
+   b.textContent="キック";
+   b.onclick=()=>{
+     set(ref(db,"kicks/"+name),true);
+     remove(ref(db,"online/"+name));
+   };
+   d.appendChild(b);
+   kickPanel.appendChild(d);
+ });
+});
+
+window.addEventListener("beforeunload",()=>{
+ remove(ref(db,"online/"+userName));
+});
+</script>
+</body>
+</html>
